@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+  <meta name="theme-color" content="#0ea5e9" />
+  <title>DocScan MVP — Infinity Learn</title>
+  <!-- Minimal inline manifest (works in most modern browsers). You can also drop a manifest.webmanifest file if preferred. -->
+  <link rel="manifest" href='data:application/manifest+json,{
+    "name":"DocScan MVP",
+    "short_name":"DocScan",
+    "start_url":"./",
+    "display":"standalone",
+    "background_color":"#0ea5e9",
+    "theme_color":"#0ea5e9",
+    "icons":[{"src":"data:image/svg+xml,%3Csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 128 128\"%3E%3Crect width=\"128\" height=\"128\" rx=\"24\" fill=\"%230ea5e9\"/%3E%3Cpath d=\"M28 42h72v44a8 8 0 0 1-8 8H36a8 8 0 0 1-8-8V42zm8-16h56a8 8 0 0 1 8 8v8H28v-8a8 8 0 0 1 8-8z\" fill=\"white\"/%3E%3C/svg%3E","sizes":"128x128","type":"image/svg+xml"}]}' />
+  <style>
+    :root{--c1:#0ea5e9;--c2:#111827;--c3:#6b7280;--ok:#10b981;--bad:#ef4444;--warn:#f59e0b;--bg:#0b1220;--panel:#0f172a;--hl:#1f2937}
+    html,body{height:100%;background:var(--bg);color:#e5e7eb;font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Helvetica Neue",Arial,"Apple Color Emoji","Segoe UI Emoji"}
+    .app{max-width:900px;margin:0 auto;padding:16px 16px 80px}
+    header{display:flex;align-items:center;gap:12px}
+    header h1{font-size:18px;margin:0}
+    .badge{padding:4px 10px;border-radius:999px;font-weight:600;font-size:12px;background:#0b3550;color:#bfe7ff;border:1px solid #134e73}
+    .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .panel{background:var(--panel);border:1px solid #1f2a44;border-radius:16px;padding:12px}
+    .grid{display:grid;grid-template-columns:1fr;gap:12px}
+    @media(min-width:900px){.grid{grid-template-columns:2fr 1fr}}
+
+    .cam-wrap{position:relative;border-radius:16px;overflow:hidden;background:#000;min-height:320px}
+    video{width:100%;height:auto;display:block;background:#000}
+    canvas.overlay{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+    .hud{position:absolute;left:12px;bottom:12px;right:12px;display:flex;gap:8px;align-items:center;justify-content:space-between}
+    .chip{padding:6px 12px;border-radius:999px;font-weight:700;border:1px solid #21304e}
+    .chip.ready{background:rgba(16,185,129,.15);color:#b7f7de;border-color:#065f46}
+    .chip.notready{background:rgba(239,68,68,.15);color:#fecaca;border-color:#7f1d1d}
+    .reason{font-size:12px;color:#e5e7eb;opacity:.9}
+
+    .controls{display:flex;gap:8px;flex-wrap:wrap}
+    button, .btn{background:var(--c1);border:none;color:white;padding:10px 14px;border-radius:12px;font-weight:700;cursor:pointer}
+    button.secondary{background:#1f2937}
+    .btn[disabled],button[disabled]{opacity:.6;cursor:not-allowed}
+    input[type=file]{display:none}
+    label.file{background:#111827;border:1px dashed #334155;padding:9px 14px;border-radius:12px;cursor:pointer}
+
+    .thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}
+    .thumb{position:relative;border-radius:12px;overflow:hidden;border:1px solid #324055;background:#0b1020}
+    .thumb img{width:100%;display:block}
+    .thumb .meta{position:absolute;left:6px;bottom:6px;right:6px;background:rgba(0,0,0,.45);backdrop-filter:blur(8px);padding:4px 6px;border-radius:8px;font-size:11px;display:flex;justify-content:space-between}
+
+    details{background:#0b162a;border:1px solid #1f2a44;border-radius:14px;padding:8px}
+    details summary{cursor:pointer;font-weight:700;padding:6px 8px;outline:none}
+    .kv{display:grid;grid-template-columns:160px 1fr;gap:6px;font-size:12px}
+    .kv b{color:#bae6fd}
+    .list{font-size:12px;color:#cbd5e1}
+    .list code{background:#0f172a;padding:2px 4px;border-radius:6px;border:1px solid #1f2937}
+    .foot{margin-top:12px;font-size:12px;color:#9ca3af}
+
+    .target{position:absolute;inset:0;pointer-events:none}
+    .target .box{position:absolute;border:2px dashed #6ee7ff;border-radius:14px;opacity:.9}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="bar">
+      <div class="badge">MVP • on‑device quality gate</div>
+      <h1>DocScan MVP</h1>
+    </header>
+
+    <div class="grid">
+      <!-- Left: Camera + HUD -->
+      <section class="panel">
+        <div class="cam-wrap" id="cam">
+          <video id="video" playsinline muted autoplay></video>
+          <canvas class="overlay" id="overlay"></canvas>
+
+          <div class="target" aria-hidden="true">
+            <div class="box" id="guide"></div>
+          </div>
+
+          <div class="hud">
+            <span class="chip" id="statusChip">Initializing…</span>
+            <span class="reason" id="reason">Grant camera permission to start</span>
+          </div>
+        </div>
+
+        <div class="bar" style="margin-top:10px;justify-content:space-between">
+          <div class="controls">
+            <button id="startBtn" class="secondary">Start Camera</button>
+            <button id="captureBtn" disabled>Capture</button>
+            <label class="file" for="fileInput">Upload photo</label>
+            <input id="fileInput" type="file" accept="image/*" />
+          </div>
+          <div style="font-size:12px;color:#9ca3af">FPS: <b id="fps">0</b></div>
+        </div>
+      </section>
+
+      <!-- Right: Accepted + Settings -->
+      <aside class="panel">
+        <h3 style="margin:4px 0 8px 0">Accepted images</h3>
+        <div class="thumbs" id="thumbs"></div>
+
+        <details style="margin-top:12px">
+          <summary>Settings (thresholds)</summary>
+          <div class="kv" id="settings"></div>
+          <div class="foot">Tweaks persist for this session only. Lower analysis size or raise tick interval if device is slow.</div>
+        </details>
+
+        <details style="margin-top:12px">
+          <summary>About & tips</summary>
+          <ul class="list">
+            <li>Target box shows recommended framing (~85% of view). Outline turns <b style="color:#34d399">green</b> when Ready.</li>
+            <li>Failure priority: <code>edges</code> → <code>coverage</code> → <code>blur</code> → <code>exposure</code> → <code>glare</code> → <code>skew</code> → <code>aspect</code>.</li>
+            <li>No images are uploaded unless you integrate the upload hook. Processing stays on‑device.</li>
+            <li>Works best over HTTPS or <code>localhost</code> due to browser camera rules.</li>
+          </ul>
+        </details>
+      </aside>
+    </div>
+  </div>
+
+<script>
+/**********************
+ * DocScan MVP — Core *
+ **********************/
+(function(){
+  const els = {
+    video: document.getElementById('video'),
+    overlay: document.getElementById('overlay'),
+    chip: document.getElementById('statusChip'),
+    reason: document.getElementById('reason'),
+    start: document.getElementById('startBtn'),
+    capture: document.getElementById('captureBtn'),
+    file: document.getElementById('fileInput'),
+    thumbs: document.getElementById('thumbs'),
+    fps: document.getElementById('fps'),
+    guide: document.getElementById('guide'),
+    settings: document.getElementById('settings'),
+  };
+
+  // Default thresholds (Appendix)
+  const S = {
+    analysisMaxSide: 256,       // live analysis size (px)
+    validateMaxSide: 512,       // validation size (px)
+    tickIntervalMs: 80,         // cadence
+    covMin: 0.80, covMax: 0.90, // coverage
+    minEdgeMargin: 0.02,        // 2% of short side
+    maxSkewDeg: 12,             // +/-
+    glareMax: 0.03,             // <=3%
+    aspectMin: 1.30, aspectMax: 1.55,
+    volMin: 120, tenMin: 8,
+    expMeanMin: 70, expMeanMax: 180, pctLowMax: 0.20, pctHighMax: 0.05,
+    finalShortMin: 1000
+  };
+
+  // Expose settings UI
+  const settingsMeta = [
+    ['analysisMaxSide','number','Live analysis size'],
+    ['validateMaxSide','number','Validate size'],
+    ['tickIntervalMs','number','Analysis interval (ms)'],
+    ['covMin','number','Coverage min'],
+    ['covMax','number','Coverage max'],
+    ['minEdgeMargin','number','Edge margin (ratio)'],
+    ['maxSkewDeg','number','Max skew (deg)'],
+    ['glareMax','number','Glare max (ratio)'],
+    ['aspectMin','number','Aspect min'],
+    ['aspectMax','number','Aspect max'],
+    ['volMin','number','Variance of Laplacian min'],
+    ['tenMin','number','Tenengrad min'],
+    ['expMeanMin','number','Exposure mean min'],
+    ['expMeanMax','number','Exposure mean max'],
+    ['pctLowMax','number','Low tail max'],
+    ['pctHighMax','number','High tail max'],
+    ['finalShortMin','number','Short side min (px)'],
+  ];
+  function renderSettings(){
+    els.settings.innerHTML = '';
+    for(const [key,type,label] of settingsMeta){
+      const row = document.createElement('div');
+      row.innerHTML = `<b>${label}</b><span><input id="s_${key}" type="${type}" value="${S[key]}" style="width:120px;background:#0b1020;color:#e5e7eb;border:1px solid #243554;border-radius:8px;padding:4px 6px"> <code>${key}</code></span>`;
+      els.settings.appendChild(row);
+      row.querySelector('input').addEventListener('change', (e)=>{
+        const v = Number(e.target.value);
+        if(!Number.isNaN(v)) S[key] = v;
+      });
+    }
+  }
+  renderSettings();
+
+  // State & helpers
+  let stream = null, timer = null, lastReady = false, lastTickTs = 0, fpsAvg = 0;
+  const accepted = []; // {url, width, height, time, metrics}
+
+  // Canvas setup
+  const ctx = els.overlay.getContext('2d');
+
+  // Target guide (~85% coverage)
+  function layoutGuide(){
+    const r = els.overlay.getBoundingClientRect();
+    const short = Math.min(r.width, r.height);
+    const pad = short * 0.075; // leaves ~85% box
+    const left = pad, top = pad, right = r.width - pad, bottom = r.height - pad;
+    const box = els.guide;
+    Object.assign(box.style, {left: left+"px", top: top+"px", width: (right-left)+"px", height: (bottom-top)+"px"});
+  }
+
+  // Camera start
+  async function startCamera(){
+    try{
+      // iOS/Safari requires user gesture to start; this button ensures that.
+      stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}, width:{ideal:1280}, height:{ideal:720}}, audio:false});
+      els.video.srcObject = stream;
+      await els.video.play();
+      resizeOverlay();
+      onStatus(false, 'Warming up…');
+      if(timer) clearInterval(timer);
+      timer = setInterval(tick, S.tickIntervalMs);
+      els.capture.disabled = false;
+      els.start.disabled = true;
+    }catch(err){
+      onStatus(false, 'Camera blocked — allow permissions or open over HTTPS');
+      console.error(err);
+    }
+  }
+
+  // Overlay resize sync with video
+  function resizeOverlay(){
+    const vw = els.video.videoWidth || 1280, vh = els.video.videoHeight || 720;
+    const rect = els.cam?.getBoundingClientRect?.() || {width:els.video.clientWidth, height:els.video.clientHeight};
+    els.overlay.width = rect.width; els.overlay.height = rect.height;
+    layoutGuide();
+  }
+
+  // HUD status
+  function onStatus(ready, text){
+    lastReady = ready;
+    els.chip.classList.toggle('ready', ready);
+    els.chip.classList.toggle('notready', !ready);
+    els.chip.textContent = ready ? 'Ready — sharp, well framed' : 'Not ready';
+    els.reason.textContent = text || (ready ? 'All checks passed' : 'Align the page in the guide');
+  }
+
+  // Core tick: analyze a downscaled frame
+  async function tick(){
+    if(!els.video.videoWidth){return}
+    if(!lastTickTs){lastTickTs = performance.now()}
+
+    // Downscale
+    const {canvas,aCtx,scaleW,scaleH} = downscaleTo(els.video, S.analysisMaxSide);
+    const {gray,w,h,mean,lowPct,highPct, glarePct} = analyzeLumaStats(aCtx, w, h);
+
+    // Focus metrics
+    const vol = varianceOfLaplacian(gray, w, h);
+    const {tenengrad, edgeMask, edgeCount, maxG} = tenengradAndEdges(gray, w, h);
+
+    // Quad estimation via extreme points on edge mask
+    const quad = estimateQuad(edgeMask, w, h);
+
+    // Geometry + quality gates
+    const metrics = computeMetrics({
+      vol, tenengrad, mean, lowPct, highPct, glarePct, w, h, quad,
+      scaleW, scaleH, video: els.video
+    });
+
+    drawOverlay(metrics);
+
+    // Decide status with priority order
+    const reason = firstFailReason(metrics);
+    const ready = !reason;
+    onStatus(ready, reason || '');
+
+    const now = performance.now();
+    const dt = now - lastTickTs; lastTickTs = now; fpsAvg = fpsAvg*0.9 + (1000/dt)*0.1; els.fps.textContent = (fpsAvg).toFixed(0);
+  }
+
+  // Downscale a source (video or image) so max side = target
+  function downscaleTo(source, target){
+    const sw = source.videoWidth || source.width, sh = source.videoHeight || source.height;
+    const scale = target / Math.max(sw, sh);
+    const w = Math.round(sw * scale), h = Math.round(sh * scale);
+    const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+    const aCtx = canvas.getContext('2d', {willReadFrequently:true});
+    aCtx.drawImage(source, 0, 0, w, h);
+    return {canvas, aCtx, w, h, scaleW: w/sw, scaleH: h/sh};
+  }
+
+  // Luma & histogram stats
+  function analyzeLumaStats(aCtx, w, h){
+    const data = aCtx.getImageData(0,0,w,h).data;
+    const gray = new Uint8ClampedArray(w*h);
+    let sum=0, low=0, high=0, sat=0;
+    for(let i=0,j=0;i<data.length;i+=4, j++){
+      // ITU-R BT.601 luma
+      const g = (0.299*data[i] + 0.587*data[i+1] + 0.114*data[i+2])|0;
+      gray[j] = g;
+      sum += g;
+      if(g < 10) low++; // tail guard
+      if(g > 245) high++;
+      if(g >= 250) sat++;
+    }
+    const total = w*h; const mean = sum/total;
+    return {gray, w, h, mean, lowPct: low/total, highPct: high/total, glarePct: sat/total};
+  }
+
+  // Variance of Laplacian (focus)
+  function varianceOfLaplacian(gray, w, h){
+    // 3x3 Laplacian kernel
+    const k = [0,1,0,1,-4,1,0,1,0];
+    const out = new Float32Array(w*h);
+    const meanAccumulator = 0; let sum=0;
+    for(let y=1;y<h-1;y++){
+      for(let x=1;x<w-1;x++){
+        let v = 0; let idx=0;
+        for(let ky=-1;ky<=1;ky++){
+          for(let kx=-1;kx<=1;kx++){
+            v += gray[(y+ky)*w + (x+kx)] * k[idx++];
+          }
+        }
+        out[y*w+x] = v; sum += v;
+      }
+    }
+    const n = (w-2)*(h-2);
+    const mu = sum/n; // mean
+    let varSum = 0;
+    for(let i=0;i<out.length;i++){
+      const dv = out[i] - mu; varSum += dv*dv;
+    }
+    return varSum/n;
+  }
+
+  // Tenengrad (Sobel-based focus) + edge mask
+  function tenengradAndEdges(gray, w, h){
+    const GxK = [-1,0,1,-2,0,2,-1,0,1];
+    const GyK = [-1,-2,-1,0,0,0,1,2,1];
+    const grad = new Float32Array(w*h);
+    let sum=0, maxG=0;
+    for(let y=1;y<h-1;y++){
+      for(let x=1;x<w-1;x++){
+        let gx=0, gy=0, idx=0;
+        for(let ky=-1;ky<=1;ky++){
+          for(let kx=-1;kx<=1;kx++){
+            const val = gray[(y+ky)*w + (x+kx)];
+            gx += val * GxK[idx];
+            gy += val * GyK[idx];
+            idx++;
+          }
+        }
+        const g2 = gx*gx + gy*gy; grad[y*w+x] = g2;
+        sum += g2; if(g2>maxG) maxG=g2;
+      }
+    }
+    // Dynamic threshold: mean + 1*std approximation using mean & mean of squares
+    const n=(w-2)*(h-2); const mean=sum/n;
+    let sqSum=0; for(let i=0;i<grad.length;i++){ const g=grad[i]; sqSum+=g*g; }
+    const variance = Math.max(0, sqSum/n - mean*mean); const std = Math.sqrt(variance);
+    const thr = mean + std; // conservative edge threshold
+
+    const edgeMask = new Uint8Array(w*h);
+    let edgeCount=0; for(let i=0;i<grad.length;i++){ if(grad[i] > thr){ edgeMask[i]=1; edgeCount++; } }
+    const tenengrad = mean; // classic Tenengrad uses mean of g^2
+    return {tenengrad, edgeMask, edgeCount, maxG};
+  }
+
+  // Estimate doc quad from edge pixels via extreme points heuristic
+  function estimateQuad(edgeMask, w, h){
+    let tl=[-1,-1,Number.POSITIVE_INFINITY], br=[-1,-1,Number.NEGATIVE_INFINITY];
+    let tr=[-1,-1,Number.NEGATIVE_INFINITY], bl=[-1,-1,Number.NEGATIVE_INFINITY];
+    let any=false;
+    for(let y=0;y<h;y++){
+      for(let x=0;x<w;x++){
+        if(edgeMask[y*w+x]){
+          any=true;
+          const s = x+y; const d = x-y;
+          if(s < tl[2]) tl=[x,y,s];
+          if(s > br[2]) br=[x,y,s];
+          if(d > tr[2]) tr=[x,y,d];
+          if(d < bl[2]) bl=[x,y,d];
+        }
+      }
+    }
+    if(!any) return null;
+    const pts = [tl, tr, br, bl].map(p=>({x:p[0], y:p[1]}));
+    return orderQuad(pts);
+  }
+  function orderQuad(pts){
+    // Ensure clockwise order: tl,tr,br,bl
+    // Sort by y then x to pick tl & br, then decide tr/bl by x
+    const byY = [...pts].sort((a,b)=>a.y-b.y);
+    const top2 = byY.slice(0,2).sort((a,b)=>a.x-b.x);
+    const bot2 = byY.slice(-2).sort((a,b)=>b.x-a.x);
+    return [top2[0], top2[1], bot2[0], bot2[1]];
+  }
+
+  // Compute geometry & gates
+  function computeMetrics({vol, tenengrad, mean, lowPct, highPct, glarePct, w, h, quad, scaleW, scaleH, video}){
+    const out = {vol, tenengrad, mean, lowPct, highPct, glarePct, w, h};
+    const vw = video.videoWidth||1280, vh = video.videoHeight||720;
+    const shortSide = Math.min(vw, vh);
+
+    if(quad){
+      out.quad = quad;
+      // Polygon area (shoelace)
+      const area = Math.abs(quad.reduce((acc,p,i)=>{
+        const q = quad[(i+1)%quad.length]; return acc + (p.x*q.y - p.y*q.x);
+      },0))/2;
+      out.polyArea = area;
+      out.coverage = area / (w*h);
+      // Edge margin (min dist to frame edges in analysis space)
+      const margins = quad.map(p=>({left:p.x, top:p.y, right:w-1-p.x, bottom:h-1-p.y}));
+      const minPix = Math.min(...margins.flatMap(m=>[m.left,m.top,m.right,m.bottom]));
+      const minRatio = minPix / Math.min(w,h);
+      out.edgeMargin = minRatio;
+
+      // Aspect from quad bbox
+      const xs = quad.map(p=>p.x), ys = quad.map(p=>p.y);
+      const bbW = Math.max(...xs)-Math.min(...xs); const bbH = Math.max(...ys)-Math.min(...ys);
+      const longS = Math.max(bbW, bbH), shortS = Math.min(bbW, bbH);
+      out.aspect = longS/Math.max(1,shortS);
+
+      // Skew: angles between adjacent edges near 90°
+      const angs=[];
+      for(let i=0;i<4;i++){
+        const p=quad[i], a=quad[(i+3)%4], b=quad[(i+1)%4];
+        const v1=[a.x-p.x, a.y-p.y], v2=[b.x-p.x, b.y-p.y];
+        const dot=v1[0]*v2[0]+v1[1]*v2[1];
+        const n1=Math.hypot(...v1), n2=Math.hypot(...v2);
+        const cos = dot/(n1*n2+1e-6);
+        const ang = Math.abs((Math.acos(Math.max(-1,Math.min(1,cos)))*180/Math.PI)-90);
+        angs.push(ang);
+      }
+      out.maxSkew = Math.max(...angs);
+    }
+
+    // Final resolution gate will be applied on full-res capture; precompute expected
+    out.shortSideVideo = shortSide;
+
+    // Gates evaluation (boolean flags)
+    out.pass = {
+      blur: (vol >= S.volMin) && (tenengrad >= S.tenMin),
+      exposure: (mean >= S.expMeanMin && mean <= S.expMeanMax && lowPct <= S.pctLowMax && highPct <= S.pctHighMax),
+      glare: glarePct <= S.glareMax,
+      quad: !!quad,
+      coverage: quad ? (S.covMin <= (out.coverage||0) && (out.coverage||0) <= S.covMax) : false,
+      edges: quad ? ((out.edgeMargin||0) >= S.minEdgeMargin) : false,
+      skew: quad ? ((out.maxSkew||180) <= S.maxSkewDeg) : false,
+      aspect: quad ? (S.aspectMin <= (out.aspect||0) && (out.aspect||0) <= S.aspectMax) : false,
+    };
+
+    return out;
+  }
+
+  // First failure reason with priority
+  function firstFailReason(M){
+    if(!M.pass.quad) return 'detect the page — place a single sheet inside the guide';
+    if(!M.pass.edges) return 'edges cropped — keep all 4 edges visible with a small margin';
+    if(!M.pass.coverage) return `frame ${S.covMin*100|0}%–${S.covMax*100|0}% — move closer/farther`;
+    if(!M.pass.blur) return 'blur — hold steady or focus';
+    if(!M.pass.exposure){
+      if(M.mean < S.expMeanMin) return 'too dark — add light';
+      if(M.mean > S.expMeanMax) return 'too bright — reduce exposure';
+      if(M.lowPct > S.pctLowMax) return 'shadows clipped — avoid backlight';
+      if(M.highPct > S.pctHighMax) return 'highlights clipped — avoid glare';
+      return 'exposure issue';
+    }
+    if(!M.pass.glare) return 'glare — tilt to remove reflections';
+    if(!M.pass.skew) return 'skew — square up the camera';
+    if(!M.pass.aspect) return 'aspect — use A4/Letter‑like document';
+    return '';
+  }
+
+  // Draw overlay: quad + guide
+  function drawOverlay(M){
+    const w = els.overlay.width, h = els.overlay.height;
+    ctx.clearRect(0,0,w,h);
+
+    // Guide box is rendered by CSS. Here we render detected quad.
+    if(M.quad){
+      ctx.save();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = (M.pass.edges && M.pass.coverage && M.pass.skew && M.pass.aspect) ? '#34d399' : '#f59e0b';
+      ctx.beginPath();
+      for(let i=0;i<4;i++){
+        const p = M.quad[i];
+        const x = p.x * (w/M.w), y = p.y * (h/M.h);
+        if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      }
+      ctx.closePath(); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Capture full-res current frame, re-validate, store if pass
+  async function captureCurrent(){
+    if(!lastReady){
+      shake(els.capture);
+      return onStatus(false, 'Not ready — fix the issue shown');
+    }
+    try{
+      const track = stream?.getVideoTracks?.()[0];
+      let bmp;
+      if('ImageCapture' in window && track){
+        const cap = new ImageCapture(track);
+        bmp = await cap.grabFrame();
+      }else{
+        // Fallback: draw video
+        const c = document.createElement('canvas'); c.width = els.video.videoWidth; c.height = els.video.videoHeight;
+        c.getContext('2d').drawImage(els.video,0,0,c.width,c.height);
+        bmp = await createImageBitmap(c);
+      }
+
+      // Validate on downscaled copy
+      const {canvas,aCtx,w,h} = downscaleTo(bmp, S.validateMaxSide);
+      const {gray} = analyzeLumaStats(aCtx,w,h);
+      const vol = varianceOfLaplacian(gray,w,h);
+      const {tenengrad, edgeMask} = tenengradAndEdges(gray,w,h);
+      const quad = estimateQuad(edgeMask,w,h);
+
+      const {mean,lowPct,highPct,glarePct} = analyzeLumaStats(aCtx,w,h);
+      const M = computeMetrics({vol,tenengrad,mean,lowPct,highPct,glarePct,w,h,quad,scaleW:1,scaleH:1,video:els.video});
+
+      // Final resolution gate (short side >= 1000px)
+      const shortFinal = Math.min(bmp.width, bmp.height);
+      const resPass = shortFinal >= S.finalShortMin;
+
+      let reason = firstFailReason(M);
+      if(!resPass) reason = 'resolution too low — move closer or higher‑res sensor';
+
+      if(!reason){
+        // Save blob
+        const can = document.createElement('canvas'); can.width = bmp.width; can.height = bmp.height;
+        can.getContext('2d').drawImage(bmp,0,0);
+        can.toBlob((blob)=>{
+          const url = URL.createObjectURL(blob);
+          const rec = {url, width:bmp.width, height:bmp.height, time:Date.now(), metrics:{vol:M.vol,ten:M.tenengrad}};
+          accepted.push(rec); renderThumbs();
+          onStatus(true, 'Captured ✓');
+        }, 'image/jpeg', 0.92);
+      }else{
+        onStatus(false, 'Retake — ' + reason);
+      }
+    }catch(e){
+      console.error(e);
+      onStatus(false, 'Capture failed');
+    }
+  }
+
+  function renderThumbs(){
+    els.thumbs.innerHTML = '';
+    for(const rec of accepted){
+      const div = document.createElement('div'); div.className='thumb';
+      div.innerHTML = `<img src="${rec.url}" alt="accepted">
+        <div class="meta"><span>${rec.width}×${rec.height}</span><a class="btn" style="padding:4px 8px;font-size:11px" download="docscan.jpg" href="${rec.url}">Save</a></div>`;
+      els.thumbs.appendChild(div);
+    }
+  }
+
+  // Upload fallback validation
+  els.file.addEventListener('change', async (e)=>{
+    const f = e.target.files?.[0]; if(!f) return;
+    const img = await createImageBitmap(f, {resizeQuality:'high'});
+    const {canvas,aCtx,w,h} = downscaleTo(img, S.validateMaxSide);
+    const {gray} = analyzeLumaStats(aCtx,w,h);
+    const vol = varianceOfLaplacian(gray,w,h);
+    const {tenengrad, edgeMask} = tenengradAndEdges(gray,w,h);
+    const quad = estimateQuad(edgeMask,w,h);
+    const {mean,lowPct,highPct,glarePct} = analyzeLumaStats(aCtx,w,h);
+    const M = computeMetrics({vol,tenengrad,mean,lowPct,highPct,glarePct,w,h,quad,scaleW:1,scaleH:1,video:els.video});
+    const shortFinal = Math.min(img.width, img.height);
+    const resPass = shortFinal >= S.finalShortMin;
+    let reason = firstFailReason(M);
+    if(!resPass) reason = 'resolution too low — need short side ≥ '+S.finalShortMin+'px';
+
+    if(!reason){
+      // accept
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img,0,0);
+      c.toBlob((blob)=>{
+        const url = URL.createObjectURL(blob);
+        const rec = {url, width:img.width, height:img.height, time:Date.now(), metrics:{vol:M.vol,ten:M.tenengrad}};
+        accepted.push(rec); renderThumbs();
+        onStatus(true, 'Photo accepted ✓');
+      }, 'image/jpeg', 0.92);
+    }else{
+      onStatus(false, 'Upload failed — ' + reason);
+    }
+    els.file.value = '';
+  });
+
+  // UI events
+  els.start.addEventListener('click', startCamera);
+  els.capture.addEventListener('click', captureCurrent);
+  window.addEventListener('resize', resizeOverlay);
+  els.video.addEventListener('loadedmetadata', resizeOverlay);
+
+  // Simple shake animation for feedback
+  function shake(el){ el.animate([{transform:'translateX(0)'},{transform:'translateX(-4px)'},{transform:'translateX(4px)'},{transform:'translateX(0)'}],{duration:250}); }
+
+  // Try auto-start camera (will fail quietly if not allowed)
+  (async()=>{
+    try{ await startCamera(); }catch(_){}
+  })();
+
+  // Optional: service worker registration (requires /sw.js beside this file)
+  if('serviceWorker' in navigator){
+    navigator.serviceWorker.register('./sw.js').catch(()=>{/* optional */});
+  }
+})();
+</script>
+
+<!-- Minimal SW you can place as sw.js in the same folder for offline cache.
+//////////////////////////////////////////////
+//   // sw.js //
+//   const CACHE='docscan-mvp-v1';
+//   self.addEventListener('install',e=>{
+//     e.waitUntil(caches.open(CACHE).then(c=>c.addAll(['./'])));
+//   });
+//   self.addEventListener('fetch',e=>{
+//     e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request)));
+//   });
+//////////////////////////////////////////////
+-->
+
+</body>
+</html>
